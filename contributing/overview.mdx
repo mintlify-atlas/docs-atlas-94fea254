@@ -1,0 +1,223 @@
+---
+title: "Contributing to nh"
+description: "Get started contributing to nh — a welcoming project for contributors of all levels."
+keywords: ["contributing", "development", "pull request", "nix", "rust"]
+---
+
+Contributions to nh are always welcome. Whether you are fixing a small bug, improving documentation, or adding a new feature, your efforts help make the Nix ecosystem better for everyone.
+
+## Prerequisites
+
+Before contributing, make sure you have:
+
+- **Nix** with flakes enabled (required to enter the dev shell)
+- **Git** for cloning and submitting changes
+- Familiarity with **Rust** is helpful but not required for documentation or smaller fixes
+
+<Note>
+All build tools, the Rust toolchain, `cargo-nextest`, `just`, `taplo`, and other dev dependencies are provided automatically via `nix develop`. You do not need to install anything separately.
+</Note>
+
+## Getting started
+
+<Steps>
+  <Step title="Fork and clone the repository">
+    Fork [nix-community/nh](https://github.com/nix-community/nh) on GitHub, then clone your fork:
+
+    ```bash
+    git clone https://github.com/<your-username>/nh
+    cd nh
+    ```
+  </Step>
+
+  <Step title="Enter the dev shell">
+    Use `nix develop` to enter a shell with all required dependencies:
+
+    ```bash
+    nix develop
+    ```
+
+    If you use [direnv](https://direnv.net/), the repository ships a `.envrc` file. Run `direnv allow` once and the shell will activate automatically whenever you enter the directory:
+
+    ```bash
+    direnv allow
+    ```
+  </Step>
+
+  <Step title="Make your changes">
+    Create a branch and make your changes. For significant features or design changes, open a [GitHub Discussion](https://github.com/nix-community/nh/discussions) first to align on approach before writing code.
+
+    Check existing [issues](https://github.com/nix-community/nh/issues) and pull requests before starting — duplicate work is easy to avoid.
+  </Step>
+
+  <Step title="Run formatters and linters">
+    The `just` tool is available in the dev shell. Run the `fix` recipe before committing to apply all formatting and lint fixes automatically:
+
+    ```bash
+    # Fix all issues automatically
+    just fix
+
+    # Or check without modifying files
+    just check
+    ```
+
+    The `just fix` recipe runs:
+    - `cargo fix` — automatic Rust fixes
+    - `cargo clippy --fix` — lint fixes
+    - `cargo fmt` — Rust code formatting
+    - `taplo fmt` — TOML formatting
+
+    <Tip>
+    CI enforces formatting and linting. Running `just fix` before pushing ensures your PR passes these checks without extra commits.
+    </Tip>
+  </Step>
+
+  <Step title="Run the test suite">
+    nh has a test suite you should run before submitting:
+
+    ```bash
+    # With cargo-nextest (faster, parallel — included in dev shell)
+    just test
+
+    # Or directly with nextest
+    cargo nextest run --workspace
+
+    # Or with plain cargo
+    cargo test --workspace
+    ```
+
+    If your changes affect platform-specific functionality, test on the relevant platform(s). The first-class targets are `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, and `aarch64-darwin`.
+  </Step>
+
+  <Step title="Update the changelog">
+    Add an entry to `CHANGELOG.md` under the `## Unreleased` section. Place it in the correct subsection:
+
+    - **Changed** — new features, enhancements, or behaviour changes
+    - **Fixed** — bug fixes (describe the new behaviour, not just "fixed X")
+    - **Removed** — removed features or code
+
+    ```markdown
+    ## Unreleased
+
+    ### Changed
+
+    - Your change described here, with context on what changed and why.
+
+    ### Fixed
+
+    - Brief description of the bug fix and new behaviour.
+    ```
+
+    Maintainers rename `Unreleased` to the release version tag before each release.
+  </Step>
+
+  <Step title="Submit a pull request">
+    Push your branch and open a pull request against the `master` branch. Fill in the PR template completely.
+
+    After opening, ensure all CI checks pass. At minimum:
+    - nh must build on supported platforms
+    - Formatting and linting checks must succeed
+    - No new test failures
+
+    If a review takes a long time, you may ping the maintainers with a gentle nudge.
+  </Step>
+</Steps>
+
+## Code style
+
+### Rust
+
+nh uses **Rust 2024 edition**. Formatting rules are codified in `.rustfmt.toml`. Follow standard Rust naming conventions:
+
+- `snake_case` for functions and variables
+- `PascalCase` for types and enums
+- `SCREAMING_SNAKE_CASE` for constants
+
+### Clippy lints
+
+The workspace `Cargo.toml` enables several Clippy lint groups at `warn` level (`complexity`, `nursery`, `pedantic`, `perf`, `style`). Two lints are **denied** throughout the codebase:
+
+```toml
+panic       = "deny"
+unwrap_used = "deny"
+```
+
+Use proper error handling with `color_eyre::Result` and `thiserror::Error` instead. `panic!`, `unwrap()`, and `expect()` are only permitted in test code.
+
+When suppressing a lint is genuinely necessary, use `#[expect]` with a `reason` parameter rather than `#[allow]`:
+
+```rust
+#[expect(clippy::too_many_lines, reason = "Complex match that cannot be easily split")]
+fn my_function() { ... }
+```
+
+`#[expect]` will warn if the lint no longer fires, catching stale suppressions.
+
+### Error handling
+
+```rust
+use color_eyre::Result;
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum MyError {
+    #[error("something went wrong: {0}")]
+    SomethingWentWrong(String),
+}
+```
+
+### Shell command quoting
+
+When spawning subprocesses with user-supplied input, always use `shlex::try_quote`:
+
+```rust
+use shlex::try_quote;
+let safe_arg = try_quote(user_input)?;
+```
+
+### Logging
+
+Use the `tracing` crate. Provide developer-friendly context in `debug!` and `trace!` calls:
+
+```rust
+use tracing::{debug, info, warn};
+
+debug!("Resolved installable: {:?}", installable);
+info!("Building NixOS configuration");
+warn!("Potential issues that aren't errors");
+```
+
+## Commit messages
+
+Use scoped commit messages in the format `scope: description`:
+
+```
+nixos: don't validate --profile path locally when targeting remote
+nh-core: add passwordless elevation strategy
+docs: update changelog format
+```
+
+Common scopes: `nh-core`, `nh-nixos`, `nh-home`, `nh-darwin`, `nh-clean`, `nh-search`, `nh-remote`, `docs`, `chore`, `meta`, `treewide`, `various`.
+
+## AI policy
+
+<Warning>
+Pull requests created or submitted by autonomous or supervised AI agents are explicitly prohibited and will be closed without review.
+
+AI tools may be used as aids while writing code, provided the human author thoroughly reviews, tests, and takes full responsibility for the submission. AI-assisted PRs require **full disclosure** and proof that the author understands the generated code.
+</Warning>
+
+## Getting help
+
+<CardGroup cols={2}>
+  <Card title="GitHub Discussions" icon="comments" href="https://github.com/nix-community/nh/discussions">
+    Ask questions, propose ideas, and discuss features before opening a PR.
+  </Card>
+  <Card title="GitHub Issues" icon="circle-exclamation" href="https://github.com/nix-community/nh/issues">
+    Report bugs and file feature requests.
+  </Card>
+</CardGroup>
+
+## License
+
+By contributing to nh, you agree that your contributions will be licensed under the [European Union Public License v. 1.2 (EUPL-1.2)](https://github.com/nix-community/nh/blob/master/LICENSE) upon merge.

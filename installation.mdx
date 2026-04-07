@@ -1,0 +1,175 @@
+---
+title: "Installation"
+description: "Install nh via nixpkgs, the upstream flake, the NixOS module, or Home Manager."
+---
+
+## Prerequisites
+
+`nh` requires a working Nix installation with the following experimental features enabled:
+
+```nix
+nix.settings.experimental-features = [ "nix-command" "flakes" ];
+```
+
+`nh` checks for these features at startup and will report a clear error if they are missing. You can skip this check by setting `NH_NO_CHECKS=1`, but this is only recommended for constrained environments (such as CI or completion generation).
+
+<Note>
+  On NixOS, these features are typically enabled in your `configuration.nix`.
+  On standalone Nix, add them to `~/.config/nix/nix.conf` or
+  `/etc/nix/nix.conf`.
+</Note>
+
+## Install methods
+
+<Tabs>
+  <Tab title="Via nixpkgs (stable)">
+    The latest tagged release of `nh` is available in nixpkgs under both stable
+    and unstable channels. This is the recommended install method for most
+    users.
+
+    Try it immediately in a temporary shell:
+
+    ```bash
+    nix shell nixpkgs#nh
+    ```
+
+    To make it permanent, add it to your system or user packages:
+
+    ```nix
+    environment.systemPackages = [ pkgs.nh ];
+    # or
+    home.packages = [ pkgs.nh ];
+    ```
+
+    <Tip>
+      The nixpkgs package bundles `nix-output-monitor` as a runtime dependency,
+      so you get build-tree visualization out of the box.
+    </Tip>
+  </Tab>
+  <Tab title="Via flake (dev)">
+    The flake provides the latest development version from the `main` branch.
+    Use this to get unreleased features or to test a fix before a tagged
+    release.
+
+    Try it in a temporary shell:
+
+    ```bash
+    nix shell github:nix-community/nh
+    ```
+
+    To pin it in your own flake:
+
+    ```nix
+    {
+      inputs.nh.url = "github:nix-community/nh";
+
+      outputs = { self, nixpkgs, nh, ... }: {
+        nixosConfigurations.myHost = nixpkgs.lib.nixosSystem {
+          modules = [
+            ({ pkgs, ... }: {
+              environment.systemPackages = [ nh.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+            })
+          ];
+        };
+      };
+    }
+    ```
+
+    The flake supports `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, and
+    `aarch64-darwin`.
+  </Tab>
+  <Tab title="NixOS module">
+    The recommended way to use `nh` on NixOS is via the module included in
+    nixpkgs. It installs `nh`, sets the `NH_FLAKE` environment variable
+    automatically, and optionally configures a periodic `nh clean` systemd
+    service.
+
+    Add the following to your `configuration.nix`:
+
+    ```nix
+    {
+      programs.nh = {
+        enable = true;
+        clean.enable = true;
+        clean.extraArgs = "--keep-since 4d --keep 3";
+        flake = "/home/user/my-nixos-config";
+      };
+    }
+    ```
+
+    | Option | Description |
+    | --- | --- |
+    | `programs.nh.enable` | Install `nh` and enable the module. |
+    | `programs.nh.flake` | Path to your flake. Sets `NH_FLAKE` and `NH_OS_FLAKE` for all users. |
+    | `programs.nh.clean.enable` | Enable a periodic systemd timer that runs `nh clean`. |
+    | `programs.nh.clean.extraArgs` | Extra arguments passed to `nh clean` (e.g. `--keep-since 4d --keep 3`). |
+
+    <Tip>
+      With `programs.nh.flake` set, you can run `nh os switch` with no
+      arguments and `nh` will find your flake and resolve your hostname
+      automatically.
+    </Tip>
+  </Tab>
+  <Tab title="Home Manager">
+    You can install `nh` as a standalone user-level package via Home Manager
+    without using the NixOS module:
+
+    ```nix
+    {
+      home.packages = [ pkgs.nh ];
+
+      # Optionally, set NH_FLAKE for the current user
+      home.sessionVariables = {
+        NH_FLAKE = "/home/user/my-nixos-config";
+      };
+    }
+    ```
+
+    <Note>
+      The `programs.nh` NixOS module is system-wide. For a Home Manager-only
+      setup (e.g. on non-NixOS), manage `NH_FLAKE` via
+      `home.sessionVariables` as shown above.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Shell completions
+
+`nh` ships completions for bash, fish, zsh, and nushell. When installed via the nixpkgs package or the NixOS module, completions are installed automatically — no manual step is required.
+
+<Note>
+  As of version 4.3.0, the `nh completions` subcommand has been removed. Shell
+  completions are now generated at package build time via `cargo xtask dist`
+  and installed automatically by the nixpkgs package and the NixOS module.
+</Note>
+
+If you are using `nh` from a temporary `nix shell` and want completions, the recommended approach is to install `nh` permanently via nixpkgs or the NixOS module so completions are managed automatically.
+
+For NixOS users, enabling the module installs completions for all supported shells system-wide:
+
+```nix
+{
+  programs.nh.enable = true;
+}
+```
+
+For Home Manager users, add `pkgs.nh` to `home.packages` — the nixpkgs package includes completions for bash, fish, zsh, and nushell automatically.
+
+## Verify the installation
+
+```bash
+nh --version
+```
+
+You should see output like `nh 4.3.0`. If `nh` reports a missing experimental feature, check that `nix-command` and `flakes` are enabled in your Nix configuration.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first `nh os switch` in minutes.
+  </Card>
+  <Card title="NixOS module guide" icon="gear" href="/guides/nixos-module">
+    Full reference for the `programs.nh` NixOS module options.
+  </Card>
+</CardGroup>

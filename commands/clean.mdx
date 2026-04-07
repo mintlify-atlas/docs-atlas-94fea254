@@ -1,0 +1,221 @@
+---
+title: "nh clean — Garbage Collection"
+description: "Enhanced Nix garbage collection with profile targeting, gcroot cleanup, and time-based retention using nh clean."
+keywords: ["clean", "garbage collection", "nix-collect-garbage", "generations", "gcroots", "profiles", "store"]
+---
+
+`nh clean` is an enhanced reimplementation of `nix-collect-garbage`. In addition to removing old generations, it cleans gcroots, supports profile-specific targeting, time-based retention policies, and gives you a preview of what will be removed before acting.
+
+```bash
+nh clean <SUBCOMMAND> [OPTIONS]
+```
+
+<Note>
+  A NixOS module ships with `nh` that can run `nh clean` automatically as a systemd service. See the [NixOS module guide](/guides/nixos-module) for configuration details.
+</Note>
+
+---
+
+## Subcommands
+
+<AccordionGroup>
+
+<Accordion title="all — clean all profiles" defaultOpen={false}>
+
+Removes old generations from all Nix profiles on the system, then runs `nix store --gc` and cleans up gcroots.
+
+```bash
+nh clean all [OPTIONS]
+```
+
+**Examples**
+
+```bash
+# Clean all profiles, keeping at least 1 generation (default)
+nh clean all
+
+# Keep at least 3 generations
+nh clean all --keep 3
+
+# Keep generations from the last 4 days
+nh clean all --keep-since 4d
+
+# Combine: keep at least 3 generations OR anything in the last week
+nh clean all --keep 3 --keep-since 7d
+
+# Dry-run to preview what would be removed
+nh clean all --dry
+
+# Ask for confirmation before deleting
+nh clean all --ask
+
+# Skip the nix store GC step
+nh clean all --no-gc
+
+# Run nix-store --optimise after GC (deduplicates the store)
+nh clean all --optimise
+```
+
+</Accordion>
+
+<Accordion title="user — clean the current user's profiles" defaultOpen={false}>
+
+Removes old generations only from profiles belonging to the current user.
+
+```bash
+nh clean user [OPTIONS]
+```
+
+**Examples**
+
+```bash
+# Clean the current user's profiles
+nh clean user
+
+# Dry-run
+nh clean user --dry
+
+# Keep at least 2 generations and anything from the last 3 days
+nh clean user --keep 2 --keep-since 3d
+```
+
+</Accordion>
+
+<Accordion title="profile — clean a specific profile" defaultOpen={false}>
+
+Removes old generations from a single, explicitly specified profile path.
+
+```bash
+nh clean profile [OPTIONS] <PROFILE>
+```
+
+**Examples**
+
+```bash
+# Clean the system profile
+nh clean profile /nix/var/nix/profiles/system
+
+# Clean a per-user profile, keeping 2 generations
+nh clean profile /nix/var/nix/profiles/per-user/alice/profile --keep 2
+
+# Dry-run on a custom profile
+nh clean profile /nix/var/nix/profiles/my-env --dry
+```
+
+**Additional argument**
+
+<ParamField path="PROFILE" type="string" required>
+  Path to the Nix profile to clean (e.g., `/nix/var/nix/profiles/system`). Required.
+</ParamField>
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Common flags
+
+All three subcommands accept the following flags:
+
+<ParamField path="--keep / -k" type="number" default="1">
+  Minimum number of generations to keep per profile. Generations beyond this count (and older than `--keep-since`) are eligible for removal.
+</ParamField>
+
+<ParamField path="--keep-since / -K" type="string" default="0h">
+  Keep any gcroots or generations created within this duration. Accepts [humantime](https://docs.rs/humantime/latest/humantime/fn.parse_duration.html) format: `4d`, `1w`, `2h30m`, `1month`, etc. Defaults to `0h` (no time-based retention).
+</ParamField>
+
+<ParamField path="--dry / -n" type="boolean">
+  Print the list of generations and actions that would be taken, without removing anything.
+</ParamField>
+
+<ParamField path="--ask / -a" type="boolean">
+  Prompt for confirmation before deleting any generations or running GC.
+</ParamField>
+
+<ParamField path="--no-gc" type="boolean">
+  Skip the `nix store --gc` step. Only removes generations and gcroots; does not free store space.
+</ParamField>
+
+<ParamField path="--no-gcroots" type="boolean">
+  Skip the gcroot cleanup step. Only removes old profile generations.
+</ParamField>
+
+<ParamField path="--optimise" type="boolean">
+  Run `nix-store --optimise` after garbage collection to deduplicate identical files in the Nix store. This can reclaim significant space but takes additional time.
+</ParamField>
+
+<ParamField path="--max" type="string">
+  Pass `--max <BYTES>` to `nix store gc` to limit the amount of space freed in a single GC run.
+</ParamField>
+
+---
+
+## Examples
+
+<Tabs>
+  <Tab title="Daily cleanup">
+    ```bash
+    # Safe daily cleanup: keep last 3 gens and anything from the past 4 days
+    nh clean all --keep 3 --keep-since 4d
+    ```
+  </Tab>
+  <Tab title="Dry-run first">
+    ```bash
+    # Always preview before a destructive clean
+    nh clean all --dry
+    nh clean all --keep 3 --keep-since 4d --dry
+    ```
+  </Tab>
+  <Tab title="Specific profile">
+    ```bash
+    # Target just the system profile
+    nh clean profile /nix/var/nix/profiles/system --keep 2
+
+    # Target a user profile
+    nh clean profile /nix/var/nix/profiles/per-user/alice/profile
+    ```
+  </Tab>
+  <Tab title="With store optimisation">
+    ```bash
+    # Free space and deduplicate the store
+    nh clean all --keep 3 --optimise
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## NixOS module
+
+The NixOS module included with `nh` can schedule automatic cleanup as a systemd service:
+
+```nix
+programs.nh = {
+  enable = true;
+  clean.enable = true;
+  clean.extraArgs = "--keep-since 4d --keep 3";
+};
+```
+
+This runs `nh clean all` with the specified arguments on a timer, keeping your Nix store tidy without manual intervention.
+
+---
+
+## Duration format reference
+
+`--keep-since` accepts any duration string parseable by the [humantime](https://docs.rs/humantime/latest/humantime/fn.parse_duration.html) crate:
+
+| Example | Meaning |
+|---|---|
+| `0h` | No time-based retention (default) |
+| `4d` | 4 days |
+| `1w` | 1 week |
+| `2h30m` | 2 hours 30 minutes |
+| `1month` | 1 calendar month |
+| `30s` | 30 seconds |
+
+<Warning>
+  `--keep` and `--keep-since` work together with OR logic: a generation is kept if it satisfies *either* condition. Setting `--keep 0 --keep-since 0h` will remove all generations and should only be used when you are certain.
+</Warning>

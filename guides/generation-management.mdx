@@ -1,0 +1,102 @@
+---
+title: "Generation management"
+description: "Inspect and roll back NixOS generations with nh os info and nh os rollback."
+---
+
+Every time you switch to a new NixOS configuration, Nix creates a new **generation** — a versioned snapshot of your system stored in the Nix store. NH provides commands for listing generation details and rolling back to previous ones.
+
+The default profile path for NixOS generations is `/nix/var/nix/profiles/system`.
+
+## Listing generations with nh os info
+
+`nh os info` displays a table of all available generations for the current profile:
+
+```bash
+nh os info
+```
+
+### Available fields
+
+Each row in the output can include the following columns:
+
+| Column | Flag value | Description |
+| --- | --- | --- |
+| Generation No | `id` | The generation number, with `(current)` marker for the active one |
+| Build Date | `date` | Timestamp when the generation was created |
+| NixOS Version | `nver` | NixOS version string from `nixos-version` |
+| Kernel | `kernel` | Kernel version(s) available in the generation |
+| Configuration Revision | `confRev` | Value of `config.system.configurationRevision`, if set |
+| Specialisations | `spec` | Named specialisations available in this generation |
+| Closure Size | `size` | Total closure size of the generation (added in 4.3.0) |
+
+<Note>
+  Columns that are empty for all generations are hidden by default. For example, `Configuration Revision` only appears if at least one generation has `config.system.configurationRevision` set, and `Specialisations` only appears if any generation has specialisations defined.
+</Note>
+
+### Specifying a profile
+
+Use `--profile` / `-P` to inspect a different profile path:
+
+```bash
+nh os info --profile /nix/var/nix/profiles/system
+```
+
+### Selecting specific columns
+
+Use `--fields` with a comma-delimited list of field names to show only the columns you want:
+
+```bash
+nh os info --fields id,date,nver
+nh os info --fields id,nver,size
+```
+
+Available field names: `id`, `date`, `nver`, `kernel`, `confRev`, `spec`, `size`.
+
+## Rolling back with nh os rollback
+
+`nh os rollback` activates the previous generation, or a specific generation you choose:
+
+```bash
+# Roll back to the previous generation
+nh os rollback
+
+# Roll back to a specific generation number
+nh os rollback --to 42
+```
+
+### Flags
+
+| Flag | Short | Description |
+| --- | --- | --- |
+| `--to <number>` | `-t` | Roll back to a specific generation number (defaults to previous) |
+| `--dry` | `-n` | Print planned actions without performing them |
+| `--ask` | `-a` | Prompt for confirmation before activating |
+| `--diff` | `-d` | Show a package diff between the current and target generation (`auto`, `always`, or `never`) |
+| `--specialisation <name>` | `-s` | Explicitly select a specialisation to activate |
+| `--no-specialisation` | `-S` | Ignore specialisations and activate the base configuration |
+| `--bypass-root-check` | `-R` | Suppress the error when running as root. Also controlled by `NH_BYPASS_ROOT_CHECK`. |
+
+### Examples
+
+```bash
+# Preview what a rollback to generation 40 would do
+nh os rollback --to 40 --dry
+
+# Roll back with confirmation prompt and package diff
+nh os rollback --ask --diff
+
+# Roll back to generation 38, activating the "foo" specialisation
+nh os rollback --to 38 --specialisation foo
+```
+
+## Out-of-sync profiles
+
+If a previous `nh os switch` failed mid-activation (for example, after `switch-to-configuration test` was applied but before the profile link was updated), the profile may be out of sync with `/run/current-system`.
+
+NH handles this gracefully: if no generation in the profile matches `/run/current-system`, NH reads the NixOS version directly from `/run/current-system/nixos-version` and displays a warning rather than failing:
+
+```plaintext
+NixOS 24.11 (profile may need sync)
+```
+
+This allows you to still inspect and roll back to a known-good generation even in a partially applied state.

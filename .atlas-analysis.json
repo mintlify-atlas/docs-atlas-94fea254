@@ -1,0 +1,79 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "nh",
+  "projectDescription": "A modern, unified Nix CLI helper that reimplements nixos-rebuild, home-manager, and darwin-rebuild with better ergonomics, build visualization, fast package search, and enhanced garbage collection.",
+  "theme": "aspen",
+  "primaryColor": "#24d35c",
+  "lightColor": "#e8803c",
+  "darkColor": "#040404",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "installation", "quickstart"]
+          },
+          {
+            "group": "Command Reference",
+            "pages": [
+              "commands/os",
+              "commands/home",
+              "commands/darwin",
+              "commands/search",
+              "commands/clean"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/remote-builds",
+              "guides/specialisations",
+              "guides/generation-management",
+              "guides/environment-variables",
+              "guides/nixos-module"
+            ]
+          },
+          {
+            "group": "Contributing",
+            "pages": ["contributing/overview", "contributing/architecture"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Unified CLI for NixOS, Home Manager, and nix-darwin",
+    "Build-tree visualization via nix-output-monitor",
+    "Fast package diffing with dix",
+    "Elasticsearch-powered package search (nh search)",
+    "Enhanced garbage collection with gcroot cleanup (nh clean)",
+    "Remote build and deployment support (--build-host, --target-host)",
+    "Generation management with rollback support",
+    "Specialisation detection and switching",
+    "Flake and classical NixOS configuration support",
+    "Shell completions for bash, fish, zsh, and nushell"
+  ],
+  "publicApiSurface": [
+    "nh os switch",
+    "nh os boot",
+    "nh os test",
+    "nh os build",
+    "nh os build-vm",
+    "nh os build-image",
+    "nh os repl",
+    "nh os info",
+    "nh os rollback",
+    "nh home switch",
+    "nh home build",
+    "nh home repl",
+    "nh darwin switch",
+    "nh darwin build",
+    "nh darwin repl",
+    "nh search <query>",
+    "nh clean all",
+    "nh clean user",
+    "nh clean profile"
+  ]
+}

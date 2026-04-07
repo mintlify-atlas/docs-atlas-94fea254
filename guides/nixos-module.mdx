@@ -1,0 +1,117 @@
+---
+title: "NixOS module"
+description: "Configure nh system-wide using the NixOS module available in nixpkgs."
+---
+
+NH ships a NixOS module available directly from nixpkgs. It integrates NH into your system configuration, sets environment variables automatically, and optionally runs `nh clean all` on a schedule as a systemd service.
+
+## Enabling the module
+
+Add the following to your NixOS configuration:
+
+```nix
+{
+  programs.nh = {
+    enable = true;
+    clean.enable = true;
+    clean.extraArgs = "--keep-since 4d --keep 3";
+    flake = "/home/user/my-nixos-config";
+  };
+}
+```
+
+Once enabled, `nh` will be available system-wide with the configured defaults applied.
+
+## Flake path
+
+The `programs.nh.flake` option sets the `NH_OS_FLAKE` environment variable for all users. This means you can run `nh os switch` with no arguments and NH will resolve the correct flake and hostname automatically:
+
+```bash
+# With NH_OS_FLAKE set via programs.nh.flake, no path is needed
+nh os switch
+```
+
+Without the module, you would need to pass the flake path explicitly:
+
+```bash
+nh os switch /path/to/my-nixos-config
+```
+
+<Tip>
+  NH also supports classical (non-flake) NixOS configurations via channels. For a classical configuration, pass the flake path as `'<nixpkgs/nixos>'` or use `-- -I nixos-config=/path/to/configuration.nix` for a non-default location.
+</Tip>
+
+## Automatic cleaning
+
+The `clean` options configure a systemd service that periodically runs `nh clean all` to free up disk space by removing old generations and unreferenced store paths.
+
+| Option | Description |
+| --- | --- |
+| `clean.enable` | Enable the periodic `nh clean all` systemd service. |
+| `clean.extraArgs` | Extra arguments passed to `nh clean all` (e.g. `--keep-since 4d --keep 3`). |
+| `clean.dates` | How often the service runs, in [systemd calendar format](https://www.freedesktop.org/software/systemd/man/systemd.time.html). |
+
+### Example: keep last 3 generations, nothing older than 4 days
+
+```nix
+{
+  programs.nh = {
+    enable = true;
+    clean.enable = true;
+    clean.extraArgs = "--keep-since 4d --keep 3";
+  };
+}
+```
+
+### Example: run weekly
+
+```nix
+{
+  programs.nh = {
+    enable = true;
+    clean.enable = true;
+    clean.dates = "weekly";
+    clean.extraArgs = "--keep-since 7d --keep 5";
+  };
+}
+```
+
+## Flake vs channel-based configurations
+
+<Tabs>
+  <Tab title="Flake-based">
+    Point `flake` at the directory containing your `flake.nix`:
+
+    ```nix
+    {
+      programs.nh = {
+        enable = true;
+        flake = "/home/user/my-nixos-config";
+      };
+    }
+    ```
+
+    Then switch without any extra arguments:
+
+    ```bash
+    nh os switch
+    ```
+  </Tab>
+
+  <Tab title="Channel-based">
+    For classical NixOS configurations, pass the channel path when running NH:
+
+    ```bash
+    nh os switch -f '<nixpkgs/nixos>'
+
+    # With a non-default configuration.nix location:
+    nh os switch -f '<nixpkgs/nixos>' -- -I nixos-config=/path/to/configuration.nix
+    ```
+
+    You can also set `NH_OS_FLAKE` manually instead of using the module option.
+  </Tab>
+</Tabs>
+
+<Note>
+  The NixOS module sets `NH_OS_FLAKE` specifically. If you also use `nh home` or `nh darwin`, set `NH_HOME_FLAKE` and `NH_DARWIN_FLAKE` directly via environment variables or your shell profile, or use the corresponding Home Manager module options.
+</Note>

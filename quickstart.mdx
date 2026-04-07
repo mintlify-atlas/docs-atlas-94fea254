@@ -1,80 +1,202 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Run your first nh os switch — or nh home switch — in under five minutes."
 ---
 
-## Get started in three steps
+## Goal
 
-Get your documentation site running locally and make your first customization.
+By the end of this guide you will have run a complete build-diff-activate cycle using `nh`. The workflow is the same whether you are on NixOS, Home Manager, or Darwin.
 
-### Step 1: Set up your local environment
+## Before you start
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+- `nh` must be installed. See [Installation](/installation) if you have not done this yet.
+- You need a flake-based configuration. `nh` also supports classical channel-based setups — see the note below.
 
-### Step 2: Deploy your changes
+<Note>
+  **Non-flake configurations** are supported as of `nh` 4.0. Pass the path
+  explicitly: `nh os switch -f '<nixpkgs/nixos>'`. For a custom
+  `configuration.nix` location, append `-- -I
+  nixos-config=/path/to/configuration.nix`.
+</Note>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+## Steps
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Steps>
+  <Step title="Install nh">
+    If `nh` is not already on your system, the fastest way to get started is a
+    temporary shell:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    nix shell nixpkgs#nh
+    ```
 
-### Step 3: Go live
+    For a permanent install, see [Installation](/installation). Using the NixOS
+    module is recommended — it handles the flake path automatically.
+  </Step>
+  <Step title="Point nh at your flake">
+    `nh` needs to know where your flake is. There are two ways to provide this.
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    **Option A — environment variable (recommended)**
+
+    Set `NH_FLAKE` in your shell profile (or let the NixOS module do it for
+    you):
+
+    ```bash
+    export NH_FLAKE=/path/to/your/nixos-config
+    ```
+
+    With this set, you never need to pass the path on the command line.
+
+    **Option B — pass the path directly**
+
+    ```bash
+    nh os switch /path/to/your/nixos-config
+    ```
+
+    <Tip>
+      When `programs.nh.flake` is set in the NixOS module, `NH_FLAKE` is
+      exported automatically for all users. You can skip this step entirely.
+    </Tip>
+  </Step>
+  <Step title="Run your first switch">
+    <Tabs>
+      <Tab title="NixOS">
+        ```bash
+        nh os switch
+        ```
+
+        What happens:
+
+        1. **Build** — `nh` invokes `nix build` and pipes output through
+           `nix-output-monitor`, showing a live build tree.
+        2. **Diff** — `dix` compares the new closure to the running system and
+           prints a summary of added, removed, and changed packages.
+        3. **Confirm** — `nh` prompts you to review and confirm the changes
+           before activating.
+        4. **Activate** — the new configuration is activated via
+           `switch-to-configuration switch`.
+
+        `nh` resolves your hostname automatically from the running system, so
+        you do not need to pass `-H myHost` unless you want to target a
+        different configuration.
+
+        **Preview without activating**
+
+        Use `--dry` to build and diff without making any changes to your
+        running system:
+
+        ```bash
+        nh os switch --dry
+        ```
+      </Tab>
+      <Tab title="Home Manager">
+        ```bash
+        nh home switch
+        ```
+
+        What happens:
+
+        1. **Build** — builds your Home Manager configuration with
+           `nix-output-monitor` output.
+        2. **Diff** — shows what packages and files will change.
+        3. **Confirm** — prompts before activating.
+        4. **Activate** — runs the Home Manager activation script.
+
+        If you have multiple configurations in your flake, specify one with
+        `-c`:
+
+        ```bash
+        nh home switch -c myHome
+        ```
+
+        **Preview without activating**
+
+        ```bash
+        nh home switch --dry
+        ```
+      </Tab>
+      <Tab title="Darwin">
+        ```bash
+        nh darwin switch
+        ```
+
+        What happens:
+
+        1. **Build** — builds your nix-darwin configuration.
+        2. **Diff** — shows derivation changes before activation.
+        3. **Confirm** — prompts before activating.
+        4. **Activate** — runs `darwin-rebuild activate`.
+
+        **Preview without activating**
+
+        ```bash
+        nh darwin switch --dry
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Explore other commands">
+    Once your first switch works, here are the next commands worth knowing:
+
+    ```bash
+    nh os build          # Build without activating
+    nh os boot           # Activate on next boot only
+    nh os rollback       # Roll back to the previous generation
+    nh os info           # List generations with closure sizes
+    nh clean all         # Run garbage collection
+    nh search ripgrep    # Search nixpkgs via Elasticsearch
+    ```
+
+    Run `nh --help` or `nh <subcommand> --help` for full flag documentation.
+    The `man 1 nh` manpage is also available if installed via nixpkgs.
+  </Step>
+</Steps>
+
+## Command reference
+
+The table below summarises the equivalent commands across platforms.
+
+| Action | NixOS | Home Manager | Darwin |
+| --- | --- | --- | --- |
+| Switch (build + activate) | `nh os switch` | `nh home switch` | `nh darwin switch` |
+| Build only | `nh os build` | `nh home build` | `nh darwin build` |
+| Activate on next boot | `nh os boot` | — | — |
+| Test (no boot entry) | `nh os test` | — | — |
+| Roll back | `nh os rollback` | — | — |
+| Preview only | `nh os switch --dry` | `nh home switch --dry` | `nh darwin switch --dry` |
+
+## Useful flags
+
+| Flag | Effect |
+| --- | --- |
+| `--dry` | Build and diff, but do not activate. |
+| `--ask` | Always prompt for confirmation, even if `--dry` is not set. |
+| `--no-nom` | Disable `nix-output-monitor`; show raw Nix output instead. |
+| `--diff never` | Skip the derivation diff step. |
+| `--update` | Update all flake inputs before building. |
+| `-H myHost` | Override hostname for `nixosConfigurations.<myHost>`. |
+| `-c myHome` | Override configuration name for `homeConfigurations.<myHome>`. |
+
+## Hostname autodiscovery
+
+You rarely need to pass `-H` explicitly. When `NH_FLAKE` is set (or inferred from `programs.nh.flake`), `nh` resolves `nixosConfigurations.<hostname>` using the current system hostname automatically.
+
+The same applies to `nh home switch` — `nh` tries to match `homeConfigurations.<username>@<hostname>` before falling back to `<username>`.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Command reference" icon="book" href="/commands/os">
+    Full documentation for every `nh os` subcommand and flag.
+  </Card>
+  <Card title="Environment variables" icon="code" href="/guides/environment-variables">
+    Fine-tune `nh` behaviour with `NH_FLAKE`, `NH_NOM`, `NH_LOG`, and more.
+  </Card>
+  <Card title="Remote builds" icon="server" href="/guides/remote-builds">
+    Build and deploy to remote NixOS hosts with `--build-host` and
+    `--target-host`.
+  </Card>
+  <Card title="Specialisations" icon="layer-group" href="/guides/specialisations">
+    Use `nh` with NixOS and Home Manager specialisations.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

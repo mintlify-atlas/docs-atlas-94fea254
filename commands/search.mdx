@@ -1,0 +1,108 @@
+---
+title: "nh search — Package Search"
+description: "Search Nixpkgs packages via Elasticsearch with nh search."
+keywords: ["search", "nixpkgs", "packages", "elasticsearch", "nixos.org", "channels"]
+---
+
+`nh search` queries [search.nixos.org](https://search.nixos.org) via Elasticsearch to find Nix packages. Results are displayed with package name, version, and description. It is significantly faster than `nix search nixpkgs` for interactive lookups.
+
+```bash
+nh search [OPTIONS] <QUERY>...
+```
+
+## Usage
+
+```bash
+# Search for a package by name or keyword
+nh search firefox
+
+# Search across multiple terms
+nh search python web server
+
+# Search on a specific nixpkgs channel
+nh search --channel nixos-24.11 python
+
+# Limit the number of results
+nh search --limit 10 git
+
+# Output results as JSON (useful for scripting)
+nh search --json ripgrep
+
+# Show supported platforms for each result
+nh search --platforms htop
+
+# Combine flags
+nh search --json --limit 5 ripgrep
+nh search --channel nixos-24.11 --platforms --limit 50 emacs
+```
+
+## Flags
+
+<ParamField path="QUERY" type="string" required>
+  The package name or search term to query. Multiple words are joined and searched together. Required.
+</ParamField>
+
+<ParamField path="--limit / -l" type="number" default="30">
+  Maximum number of results to display.
+</ParamField>
+
+<ParamField path="--channel / -c" type="string" default="nixos-unstable">
+  The Nixpkgs channel to search against. Common values: `nixos-unstable`, `nixos-24.11`, `nixos-24.05`. Also controlled by `NH_SEARCH_CHANNEL`.
+</ParamField>
+
+<ParamField path="--platforms / -P" type="boolean">
+  Show supported platforms for each search result. Also controlled by `NH_SEARCH_PLATFORM`.
+</ParamField>
+
+<ParamField path="--json / -j" type="boolean">
+  Output search results as JSON instead of the default formatted display. Useful for scripting or piping to tools like `jq`. Also controlled by `NH_SEARCH_JSON`.
+</ParamField>
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `NH_SEARCH_CHANNEL` | Default channel for searches (equivalent to `--channel`) |
+| `NH_SEARCH_PLATFORM` | Show supported platforms by default (equivalent to `--platforms`) |
+| `NH_SEARCH_JSON` | Output as JSON by default (equivalent to `--json`) |
+
+## Examples
+
+<Tabs>
+  <Tab title="Basic search">
+    ```bash
+    nh search firefox
+    nh search ripgrep
+    nh search "python with numpy"
+    ```
+  </Tab>
+  <Tab title="Stable channel">
+    ```bash
+    # Search on nixos-24.11 stable
+    nh search --channel nixos-24.11 python
+
+    # Search on an older release
+    nh search --channel nixos-23.11 nodejs
+    ```
+  </Tab>
+  <Tab title="JSON output">
+    ```bash
+    # Output raw JSON for scripting
+    nh search --json ripgrep
+
+    # Parse with jq
+    nh search --json --limit 5 emacs | jq '.[].name'
+    ```
+  </Tab>
+  <Tab title="Platform info">
+    ```bash
+    # Show which platforms each package supports
+    nh search --platforms htop
+    nh search --platforms --limit 10 llvm
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  `nh search` queries the hosted Elasticsearch index at search.nixos.org. Results reflect the state of the selected channel at the time of the last index update, which may lag slightly behind the actual nixpkgs HEAD.
+</Note>

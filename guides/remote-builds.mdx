@@ -1,0 +1,227 @@
+---
+title: "Remote builds"
+description: "Build and deploy NixOS configurations across machines using --build-host and --target-host."
+---
+
+`nh os` supports remote deployments using `--build-host` and `--target-host`, giving you independent control over where a configuration is built and where it is activated. Derivation evaluation always happens locally.
+
+## Overview
+
+Remote deployment has two independent concepts:
+
+- **`--build-host`** — where the configuration is **built** (via `nix-copy-closure` + `nix build`)
+- **`--target-host`** — where the result is **deployed** and activated
+
+You can use either, both, or neither.
+
+| Flags used | Build location | Activation location |
+| --- | --- | --- |
+| _(none)_ | localhost | localhost |
+| `--build-host X` | X | localhost |
+| `--target-host Y` | localhost | Y |
+| `--build-host X --target-host Y` | X | Y |
+| `--build-host Y --target-host Y` | Y | Y |
+
+<Note>
+  If `--target-host` is provided but `--hostname` / `-H` is not, the hostname defaults to the value of `--target-host`.
+</Note>
+
+## Basic usage
+
+<Tabs>
+  <Tab title="Build remotely, deploy locally">
+    Build the configuration on a remote server, then copy the result back and activate it on the local machine:
+
+    ```bash
+    nh os switch --build-host user@buildserver
+    ```
+  </Tab>
+
+  <Tab title="Build locally, deploy remotely">
+    Build the configuration locally, copy it to a remote machine, and activate it there:
+
+    ```bash
+    nh os switch --target-host user@production
+    ```
+  </Tab>
+
+  <Tab title="Build on one host, deploy to another">
+    Build on a dedicated build server, then copy and activate on a separate production host:
+
+    ```bash
+    nh os switch --build-host user@buildserver --target-host user@production
+    ```
+  </Tab>
+
+  <Tab title="Build and deploy to the same remote host">
+    Build and activate entirely on one remote machine. NH detects that both hosts are the same and avoids redundant data transfers:
+
+    ```bash
+    nh os switch --build-host user@production --target-host user@production
+    ```
+  </Tab>
+</Tabs>
+
+## Host specification formats
+
+Hosts can be specified in several formats:
+
+| Format | Example |
+| --- | --- |
+| Bare hostname | `buildserver` |
+| User and hostname | `user@buildserver` |
+| SSH URI | `ssh://user@buildserver` |
+| Nix store SSH URI | `ssh-ng://user@buildserver` |
+| IPv6 (bracketed notation) | `user@[2001:db8::1]` |
+
+<Note>
+  Due to restrictions in Nix's SSH remote handling, ports cannot be specified directly in the host string. Use `NIX_SSHOPTS="-p 2222"` or configure the port in `~/.ssh/config` instead.
+</Note>
+
+## SSH configuration
+
+### Authentication
+
+NH connects via SSH as the user running `nh`, not as `root`. This means:
+
+- Your SSH keys and agent are used automatically
+- Keys with passphrases work through `ssh-agent`
+- Interactive authentication is supported if needed
+
+This differs from `nix build --builders`, which connects via the `nix-daemon` running as `root`.
+
+### Connection multiplexing
+
+NH uses SSH's `ControlMaster` feature to share connections across operations, reducing overhead when multiple SSH calls are made to the same host:
+
+```plaintext
+ControlMaster=auto
+ControlPath=<runtime-dir>/nh-ssh-%n
+ControlPersist=60
+```
+
+The first connection creates a master, and subsequent operations to the same host reuse it. Control connections are automatically cleaned up when `nh` completes.
+
+### Custom SSH options with NIX_SSHOPTS
+
+Use the `NIX_SSHOPTS` environment variable to pass additional options to SSH:
+
+```bash
+NIX_SSHOPTS="-p 2222 -i ~/.ssh/custom_key" nh os switch --build-host user@host
+```
+
+Options in `NIX_SSHOPTS` are merged with NH's default options.
+
+### Persistent configuration with ~/.ssh/config
+
+For frequently used hosts, configure SSH options persistently:
+
+```plaintext
+Host buildserver
+    HostName 192.168.1.100
+    Port 2222
+    User builder
+    IdentityFile ~/.ssh/builder_key
+```
+
+Then refer to the host by its configured name:
+
+```bash
+nh os switch --build-host buildserver
+```
+
+## Environment variables
+
+### NH_REMOTE_CLEANUP
+
+When set, NH will attempt to terminate remote Nix processes when you press `Ctrl+C` during a remote build, using `pkill` on the remote host.
+
+```bash
+export NH_REMOTE_CLEANUP=1
+nh os switch --build-host user@buildserver
+```
+
+Valid values: `1`, `true`, `yes` (case-insensitive).
+
+<Warning>
+  This feature is **opt-in** because it is inherently fragile. Remote process cleanup depends on SSH still being functional and `pkill` being available. Zombie processes may remain on the remote host if the connection drops before cleanup completes.
+</Warning>
+
+### NH_NO_VALIDATE
+
+When set, skips pre-activation system validation checks. This is useful when the target host's store path is not accessible from the local machine — for example, when building remotely and deploying to a different target.
+
+```bash
+export NH_NO_VALIDATE=1
+nh os switch --build-host user@buildserver --target-host user@production
+```
+
+## How remote builds work
+
+When `--build-host` is provided, NH follows this four-step process:
+
+<Steps>
+  <Step title="Evaluate">
+    Evaluate the derivation path locally:
+
+    ```bash
+    nix eval --raw <flake>.drvPath
+    ```
+  </Step>
+
+  <Step title="Copy derivation">
+    Copy the derivation to the build host:
+
+    ```bash
+    nix-copy-closure --to <build-host> <drv>
+    ```
+  </Step>
+
+  <Step title="Build remotely">
+    Run the build on the build host:
+
+    ```bash
+    nix build <drv>^* --print-out-paths
+    ```
+  </Step>
+
+  <Step title="Copy result">
+    Copy the result back based on the deployment scenario (see copy optimization table below).
+  </Step>
+</Steps>
+
+### Copy optimization
+
+NH avoids unnecessary network transfers based on the deployment scenario:
+
+| Scenario | Copy path |
+| --- | --- |
+| Build remote, no target host | `build → local` |
+| Build remote, target = different host | `build → target`, `build → local` (for out-link) |
+| Build remote, target = build host | _(nothing — already on target)_ |
+| Build remote, target = build host + out-link | `build → local` (out-link only) |
+
+When `--build-host` and `--target-host` differ, NH will attempt a direct connection from the build host to the target host to copy without relaying through localhost. If this fails, NH falls back to relaying — it does not cause the build to fail. This optimization is most useful when all hosts are on a shared network such as Tailscale.
+
+## Substitutes
+
+Use `--use-substitutes` to allow remote hosts to fetch pre-built binaries from binary caches instead of building everything from source:
+
+```bash
+nh os switch --build-host buildserver --use-substitutes
+```
+
+This passes:
+
+- `--use-substitutes` to `nix-copy-closure`
+- `--substitute-on-destination` to `nix copy` when copying between two remote hosts
+
+## nix-output-monitor on remote hosts
+
+By default, build output is shown directly. NH is wrapped with `nix-output-monitor` locally, but if you want nom to be used on a remote build host, `nix-output-monitor` must also be available on that host.
+
+If `nix-output-monitor` causes issues, disable it with:
+
+```bash
+nh os switch --build-host user@host --no-nom
+```

@@ -1,0 +1,497 @@
+---
+title: "nh os — NixOS"
+description: "Build, activate, and manage NixOS system configurations with nh os."
+keywords: ["nixos", "nixos-rebuild", "switch", "boot", "test", "build", "generations", "rollback"]
+---
+
+`nh os` reimplements and extends `nixos-rebuild` in Rust. It adds build-tree visualization via [nix-output-monitor](https://github.com/maralorn/nix-output-monitor), package diffs via [dix](https://github.com/faukah/dix), confirmation prompts, and remote build/deploy support — without wrapping the upstream script.
+
+<Tip>
+  If `NH_OS_FLAKE` or `NH_FLAKE` is set, you can omit the installable argument entirely. The hostname (`-H`) is also auto-detected from the local system when not provided.
+</Tip>
+
+## Installable
+
+Most subcommands accept an optional positional `INSTALLABLE` argument that specifies the configuration source. Supported forms:
+
+| Form | Example |
+|---|---|
+| Flake reference | `. `, `/etc/nixos`, `github:owner/repo` |
+| Flake with attribute | `.#myHost` |
+| File path | (use `-f /path/to/config.nix`) |
+| Nix expression | (use `-E '<nixpkgs/nixos>'`) |
+
+When no installable is given, `nh` resolves in this order: `NH_OS_FLAKE` → `NH_FILE` (with `NH_ATTRP`) → `NH_FLAKE` → `/etc/nixos/flake.nix`.
+
+---
+
+## Subcommands
+
+<AccordionGroup>
+
+<Accordion title="switch — build, activate, and set boot default" defaultOpen={false}>
+
+Builds the NixOS configuration, activates it immediately, and makes it the default boot entry. This is the most common daily-use command.
+
+```bash
+nh os switch [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Switch using the flake in the current directory, auto-detect hostname
+nh os switch .
+
+# Switch with an explicit hostname
+nh os switch . -H myHost
+
+# Dry-run: print what would happen without doing anything
+nh os switch . --dry
+
+# Ask for confirmation before activating
+nh os switch . --ask
+
+# Activate a remote host over SSH, building locally
+nh os switch . --target-host user@192.168.1.10
+
+# Update all flake inputs before building
+nh os switch . --update
+
+# Use a classical (non-flake) NixOS configuration
+nh os switch -f '<nixpkgs/nixos>'
+```
+
+**Flags**
+
+<ParamField path="INSTALLABLE" type="string">
+  Which configuration to build. Supports flake references, file paths (`-f`), and Nix expressions (`-E`).
+</ParamField>
+
+<ParamField path="--dry / -n" type="boolean">
+  Print the planned actions without executing them.
+</ParamField>
+
+<ParamField path="--ask / -a" type="boolean">
+  Prompt for confirmation before activating.
+</ParamField>
+
+<ParamField path="--hostname / -H" type="string">
+  Select a specific `nixosConfigurations` attribute from the flake. Defaults to the local hostname (or the target host's hostname when `--target-host` is set).
+</ParamField>
+
+<ParamField path="--specialisation / -s" type="string">
+  Activate a specific NixOS specialisation by name.
+</ParamField>
+
+<ParamField path="--no-specialisation / -S" type="boolean">
+  Ignore specialisations, even if one is currently active.
+</ParamField>
+
+<ParamField path="--install-bootloader" type="boolean">
+  Force bootloader (re)installation. Equivalent to the `NIXOS_INSTALL_BOOTLOADER` environment variable.
+</ParamField>
+
+<ParamField path="--target-host" type="string">
+  Deploy the built configuration to a remote host over SSH (e.g., `user@host`).
+</ParamField>
+
+<ParamField path="--build-host" type="string">
+  Run the Nix build on a remote host over SSH instead of locally.
+</ParamField>
+
+<ParamField path="--no-validate" type="boolean">
+  Skip pre-activation system validation checks. Also controlled by `NH_NO_VALIDATE`.
+</ParamField>
+
+<ParamField path="--no-nom" type="boolean">
+  Disable nix-output-monitor. Use plain Nix build output instead.
+</ParamField>
+
+<ParamField path="--out-link / -o" type="string">
+  Path to write the result symlink. Defaults to a temporary directory.
+</ParamField>
+
+<ParamField path="--diff / -d" type="string" default="auto">
+  Control package diff display. One of `auto`, `always`, or `never`. In `auto` mode, diffs are shown only when the current and new configurations differ.
+</ParamField>
+
+<ParamField path="--show-activation-logs" type="boolean">
+  Display activation script output. Also controlled by `NH_SHOW_ACTIVATION_LOGS`.
+</ParamField>
+
+<ParamField path="--update / -u" type="boolean">
+  Update all flake inputs before building. Conflicts with `--update-input`.
+</ParamField>
+
+<ParamField path="--update-input / -U" type="string[]">
+  Update specific flake input(s) by name before building. Conflicts with `--update`.
+</ParamField>
+
+<ParamField path="--bypass-root-check / -R" type="boolean">
+  Suppress the error raised when `nh` is called as root. Also controlled by `NH_BYPASS_ROOT_CHECK`.
+</ParamField>
+
+<ParamField path="--elevation-strategy / -e" type="string">
+  Choose how privilege elevation is performed. Accepts a path to an elevation program or one of: `none`, `passwordless`, `auto`. Also controlled by `NH_ELEVATION_STRATEGY`.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="boot — build and set boot default without activating" defaultOpen={false}>
+
+Builds the NixOS configuration and registers it as the next boot default, but does not activate it in the running system. Changes take effect on the next reboot.
+
+```bash
+nh os boot [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Set the next boot target without activating now
+nh os boot .
+
+nh os boot . -H myHost --ask
+```
+
+Accepts the same flags as [`switch`](#switch--build-activate-and-set-boot-default).
+
+</Accordion>
+
+<Accordion title="test — build and activate without setting boot default" defaultOpen={false}>
+
+Builds and activates the NixOS configuration in the running system, but does not register it as the boot default. Useful for testing changes without committing them permanently.
+
+```bash
+nh os test [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Activate the new config temporarily
+nh os test .
+
+# Dry-run to inspect what would be activated
+nh os test . --dry
+```
+
+Accepts the same flags as [`switch`](#switch--build-activate-and-set-boot-default).
+
+</Accordion>
+
+<Accordion title="build — build without activating" defaultOpen={false}>
+
+Builds the NixOS configuration and writes a result link, but does not activate or register it as boot default.
+
+```bash
+nh os build [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Build and keep the result symlink
+nh os build . --out-link ./result
+
+# Build on a remote machine
+nh os build . --build-host builder@host
+
+# Update inputs and build
+nh os build . --update
+```
+
+**Flags**
+
+<ParamField path="INSTALLABLE" type="string">
+  Which configuration to build.
+</ParamField>
+
+<ParamField path="--dry / -n" type="boolean">
+  Print planned actions without executing.
+</ParamField>
+
+<ParamField path="--ask / -a" type="boolean">
+  Ask for confirmation before building.
+</ParamField>
+
+<ParamField path="--hostname / -H" type="string">
+  Flake attribute to select from `nixosConfigurations`.
+</ParamField>
+
+<ParamField path="--no-nom" type="boolean">
+  Disable nix-output-monitor.
+</ParamField>
+
+<ParamField path="--out-link / -o" type="string">
+  Path for the result symlink.
+</ParamField>
+
+<ParamField path="--diff / -d" type="string" default="auto">
+  Package diff display mode: `auto`, `always`, or `never`.
+</ParamField>
+
+<ParamField path="--update / -u" type="boolean">
+  Update all flake inputs before building.
+</ParamField>
+
+<ParamField path="--update-input / -U" type="string[]">
+  Update specific flake input(s) by name.
+</ParamField>
+
+<ParamField path="--build-host" type="string">
+  Build on a remote host over SSH.
+</ParamField>
+
+<ParamField path="--target-host" type="string">
+  Copy the built configuration to a remote host.
+</ParamField>
+
+<ParamField path="--no-validate" type="boolean">
+  Skip pre-activation validation checks.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="build-vm — build a NixOS VM image" defaultOpen={false}>
+
+Builds a NixOS virtual machine image. By default the bootloader is bypassed.
+
+```bash
+nh os build-vm [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Build a VM
+nh os build-vm .
+
+# Build a VM with bootloader and launch it immediately
+nh os build-vm . --with-bootloader --run
+```
+
+**Additional flags** (in addition to all `build` flags)
+
+<ParamField path="--with-bootloader / -B" type="boolean">
+  Include the bootloader in the VM image. Bypassed by default.
+</ParamField>
+
+<ParamField path="--run / -r" type="boolean">
+  Run the VM immediately after building.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="build-image — build a NixOS disk image variant" defaultOpen={false}>
+
+Builds a NixOS disk image for a specific image variant defined in your configuration.
+
+```bash
+nh os build-image --image-variant <VARIANT> [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+nh os build-image --image-variant iso .
+
+nh os build-image --image-variant sd-aarch64 . -H myHost
+```
+
+**Additional flag** (in addition to all `build` flags)
+
+<ParamField path="--image-variant" type="string" required>
+  The disk image variant to build (e.g., `iso`, `sd-aarch64`, `vm`). Required.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="repl — load NixOS configuration in a Nix REPL" defaultOpen={false}>
+
+Opens a Nix REPL with the NixOS configuration pre-loaded for interactive exploration.
+
+```bash
+nh os repl [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Open REPL with the current flake
+nh os repl .
+
+# Open REPL for a specific host
+nh os repl . -H myHost
+```
+
+**Flags**
+
+<ParamField path="INSTALLABLE" type="string">
+  Which configuration to load in the REPL.
+</ParamField>
+
+<ParamField path="--hostname / -H" type="string">
+  Select a specific `nixosConfigurations` attribute from the flake.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="info — list NixOS generations" defaultOpen={false}>
+
+Lists available NixOS generations from a profile path with optional field filtering.
+
+```bash
+nh os info [OPTIONS]
+```
+
+**Examples**
+
+```bash
+# List all generations from the default system profile
+nh os info
+
+# Use a custom profile path
+nh os info --profile /nix/var/nix/profiles/system
+
+# Show only specific fields
+nh os info --fields generation,date,current
+```
+
+**Flags**
+
+<ParamField path="--profile / -P" type="string" default="/nix/var/nix/profiles/system">
+  Path to the Nix profiles directory to inspect.
+</ParamField>
+
+<ParamField path="--fields" type="string">
+  Comma-delimited list of fields to display (e.g., `generation,date,current,description`).
+</ParamField>
+
+</Accordion>
+
+<Accordion title="rollback — roll back to a previous generation" defaultOpen={false}>
+
+Rolls back the NixOS system to the previous generation, or to a specific generation number.
+
+```bash
+nh os rollback [OPTIONS]
+```
+
+**Examples**
+
+```bash
+# Roll back to the previous generation
+nh os rollback
+
+# Dry-run to see what would be activated
+nh os rollback --dry
+
+# Roll back to a specific generation number
+nh os rollback --to 42
+
+# Ask for confirmation before rolling back
+nh os rollback --ask
+```
+
+**Flags**
+
+<ParamField path="--dry / -n" type="boolean">
+  Print planned actions without executing.
+</ParamField>
+
+<ParamField path="--ask / -a" type="boolean">
+  Prompt for confirmation before rolling back.
+</ParamField>
+
+<ParamField path="--specialisation / -s" type="string">
+  Activate a specific specialisation after rollback.
+</ParamField>
+
+<ParamField path="--no-specialisation / -S" type="boolean">
+  Ignore specialisations during rollback.
+</ParamField>
+
+<ParamField path="--to / -t" type="number">
+  Roll back to a specific generation number. Defaults to the previous generation.
+</ParamField>
+
+<ParamField path="--diff / -d" type="string" default="auto">
+  Package diff display mode: `auto`, `always`, or `never`.
+</ParamField>
+
+<ParamField path="--bypass-root-check / -R" type="boolean">
+  Suppress the error raised when `nh` is called as root.
+</ParamField>
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Nix build passthrough flags
+
+All `build`-based subcommands (`switch`, `boot`, `test`, `build`, `build-vm`, `build-image`) forward these flags directly to `nix build`:
+
+| Flag | Short | Description |
+|---|---|---|
+| `--max-jobs` | `-j` | Number of concurrent build jobs |
+| `--cores` | | Number of CPU cores per job |
+| `--log-format` | | Nix logging format |
+| `--keep-going` | `-k` | Continue building on errors |
+| `--keep-failed` | `-K` | Preserve outputs from failed builds |
+| `--fallback` | | Build locally if substituters fail |
+| `--repair` | | Repair corrupted store paths |
+| `--builders` | | Specify remote builders |
+| `--include` | `-I` | Add paths to the Nix include path |
+| `--print-build-logs` | `-L` | Print build logs to stdout |
+| `--show-trace` | `-t` | Show Nix error tracebacks |
+| `--accept-flake-config` | | Accept configuration from flakes |
+| `--refresh` | | Refresh flakes to latest revision |
+| `--impure` | | Allow impure builds |
+| `--offline` | | Build without internet access |
+| `--no-net` | | Prohibit all network usage |
+| `--recreate-lock-file` | | Recreate `flake.lock` from scratch |
+| `--no-update-lock-file` | | Do not update `flake.lock` |
+| `--no-write-lock-file` | | Do not write a lock file |
+| `--no-use-registries` | | Disable Nix registries |
+| `--no-registries` | | Deprecated alias for `--no-use-registries` |
+| `--commit-lock-file` | | Commit the lock file after updates |
+| `--no-build-output` | `-Q` | Suppress build output |
+| `--use-substitutes` | | Use substitutes when copying |
+| `--json` | | Output in JSON format |
+
+Extra arguments can also be passed after `--` and they will be forwarded to `nix build`.
+
+---
+
+## Specialisations
+
+`nh os` automatically detects the active specialisation by reading `/etc/specialisation`. To enable detection, write the specialisation name to that file in your NixOS config:
+
+```nix
+specialisation."foo".configuration = {
+  environment.etc."specialisation".text = "foo";
+  # ... rest of specialisation config
+};
+```
+
+Use `--specialisation foo` to explicitly activate a different specialisation, or `--no-specialisation` to ignore them entirely.
+
+---
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `NH_OS_FLAKE` | Default flake reference for `nh os` commands |
+| `NH_FLAKE` | Fallback flake reference for all `nh` commands |
+| `NH_FILE` | Default file path installable |
+| `NH_ATTRP` | Attribute path to use with `NH_FILE` |
+| `NH_BYPASS_ROOT_CHECK` | Suppress root check error |
+| `NH_NO_VALIDATE` | Skip pre-activation validation |
+| `NH_SHOW_ACTIVATION_LOGS` | Show activation script output |
+| `NH_ELEVATION_STRATEGY` | Privilege elevation method |
+| `NIX_SSHOPTS` | Extra SSH options for remote commands |

@@ -1,0 +1,313 @@
+---
+title: "Architecture"
+description: "An in-depth guide to the nh codebase structure, key modules, and design principles."
+keywords: ["architecture", "codebase", "rust", "crates", "modules", "contributing"]
+---
+
+nh is a Rust workspace. The repository is split into several focused crates and a build task runner. Understanding this structure makes it easier to locate the right place to make changes and to understand how the pieces fit together.
+
+## Workspace layout
+
+The top-level `Cargo.toml` declares all crates as workspace members. The current Rust edition is **2024** and the minimum supported Rust version (MSRV) is **1.91.1**.
+
+```
+nh/
+├── Cargo.toml           # Workspace manifest — all shared deps and lint config
+├── crates/
+│   ├── nh/              # Main binary: entry point, CLI parsing, command dispatch
+│   ├── nh-core/         # Shared logic: installables, commands, elevation, checks
+│   ├── nh-nixos/        # NixOS-specific logic (nh os subcommand)
+│   ├── nh-home/         # Home Manager logic (nh home subcommand)
+│   ├── nh-darwin/       # nix-darwin logic (nh darwin subcommand)
+│   ├── nh-search/       # Elasticsearch-based package search (nh search)
+│   ├── nh-clean/        # Enhanced garbage collection (nh clean)
+│   └── nh-remote/       # Remote host types and SSH multiplexing
+└── xtask/               # Build tasks: shell completions and man page generation
+```
+
+<CardGroup cols={2}>
+  <Card title="crates/nh" icon="binary">
+    Main binary. Contains `main.rs` (two lines) and `interface.rs` which defines the top-level `Main` struct and `NHCommand` enum parsed by clap.
+  </Card>
+  <Card title="crates/nh-core" icon="gear">
+    Shared library. All platform crates depend on this for `Installable`, `Command`, `ElevationStrategy`, `FeatureRequirements`, and utility functions.
+  </Card>
+  <Card title="crates/nh-nixos" icon="server">
+    NixOS logic: `nh os switch`, `nh os boot`, `nh os build`, `nh os build-vm`, `nh os repl`, `nh os info`, `nh os rollback`.
+  </Card>
+  <Card title="crates/nh-home" icon="house">
+    Home Manager logic: `nh home switch`, `nh home build`, `nh home repl`.
+  </Card>
+  <Card title="crates/nh-darwin" icon="apple">
+    nix-darwin logic: `nh darwin switch`, `nh darwin build`, `nh darwin repl`.
+  </Card>
+  <Card title="crates/nh-search" icon="magnifying-glass">
+    Elasticsearch client for fast package search against Nixpkgs branches.
+  </Card>
+  <Card title="crates/nh-clean" icon="trash">
+    Enhanced garbage collection with gcroot cleanup, profile targeting, and time-based retention.
+  </Card>
+  <Card title="crates/nh-remote" icon="network-wired">
+    Remote host types, SSH ControlMaster multiplexing, and remote build orchestration.
+  </Card>
+</CardGroup>
+
+## Key modules
+
+### CLI parsing (`crates/nh/src/interface.rs`)
+
+The top-level CLI is defined using clap's derive macros. The `Main` struct holds global flags (verbosity, elevation strategy) and a `NHCommand` enum for subcommand dispatch:
+
+```rust
+#[derive(Parser, Debug)]
+pub struct Main {
+    pub verbosity: clap_verbosity_flag::Verbosity<InfoLevel>,
+    pub elevation_strategy: Option<ElevationStrategyArg>,
+
+    #[command(subcommand)]
+    pub command: NHCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum NHCommand {
+    Os(nh_nixos::args::OsArgs),
+    Home(nh_home::args::HomeArgs),
+    Darwin(nh_darwin::args::DarwinArgs),
+    Search(nh_search::args::SearchArgs),
+    Clean(nh_clean::args::CleanProxy),
+}
+```
+
+Each platform crate exposes its own `Args` and `Subcommand` types. The `NHCommand::run()` method resolves per-command feature requirements and dispatches to the appropriate crate.
+
+### Installable (`crates/nh-core/src/installable.rs`)
+
+The `Installable` enum is the central abstraction for "what to build":
+
+```rust
+pub enum Installable {
+    Flake { reference: String, attribute: Vec<String> },
+    File  { path: PathBuf, attribute: Vec<String> },
+    Store { path: PathBuf },
+    Expression { expression: String, attribute: Vec<String> },
+    Unspecified,
+}
+```
+
+`Installable::resolve(context)` checks environment variables in priority order depending on the command context:
+
+| Context | Priority order |
+|---------|----------------|
+| `Os`     | `NH_OS_FLAKE` → `NH_FILE` → `NH_FLAKE` |
+| `Home`   | `NH_HOME_FLAKE` → `NH_FILE` → `NH_FLAKE` |
+| `Darwin` | `NH_DARWIN_FLAKE` → `NH_FILE` → `NH_FLAKE` |
+
+If resolution yields `Unspecified`, each platform module calls a `try_find_default_for_*()` method that checks well-known fallback paths (e.g. `/etc/nixos`, `~/.config/home-manager`, `/etc/nix-darwin`).
+
+### Command execution (`crates/nh-core/src/command.rs`)
+
+The `Command` builder type wraps subprocess execution with environment isolation, optional elevation, optional SSH tunnelling, dry-run mode, and output control:
+
+```rust
+Command::new("nix")
+    .args(["build", "--out-link", &out_path])
+    .with_required_env()
+    .message("Building NixOS configuration")
+    .elevate(Some(elevation))
+    .dry(self.common.dry)
+    .run()?;
+```
+
+`.with_required_env()` explicitly propagates a curated set of environment variables (`PATH`, `NIX_CONFIG`, `NIX_SSHOPTS`, `NIX_SSL_CERT_FILE`, `NIX_USER_CONF_FILES`, `LOCALE_ARCHIVE`, and all `NH_*` variables) to child processes, providing environment isolation without accidentally losing necessary context.
+
+The `Build` builder extends this for `nix build`, adding nix-output-monitor (nom) integration:
+
+```rust
+command::Build::new(toplevel)
+    .extra_arg("--out-link")
+    .extra_arg(&out_path)
+    .passthrough(&self.common.passthrough)
+    .message("Building NixOS configuration")
+    .nom(!self.common.no_nom)
+    .run()?;
+```
+
+When `nom` is enabled, nix output is piped through `nix-output-monitor --json` for the build-tree visualization.
+
+### Elevation strategy (`crates/nh-core/src/command.rs`)
+
+`ElevationStrategy` determines how nh acquires root privileges:
+
+| Variant | Behaviour |
+|---------|-----------|
+| `Auto` | Tries `doas` → `sudo` → `run0` → `pkexec` in order |
+| `Prefer(path)` | Tries the specified program first, falls back to `Auto` |
+| `Force(name)` | Uses only the specified program, errors if not found |
+| `Passwordless` | Uses `Auto` detection but skips password prompting (for `NOPASSWD` hosts) |
+| `None` | No elevation; commands run as the current user |
+
+Select the strategy via the global `--elevation-strategy` flag or the `NH_ELEVATION_STRATEGY` environment variable.
+
+### Feature requirements (`crates/nh-core/src/checks.rs`)
+
+The `FeatureRequirements` trait validates that the required Nix experimental features are enabled before a command runs:
+
+```rust
+pub trait FeatureRequirements {
+    fn required_features(&self) -> Vec<&'static str>;
+    fn check_features(&self) -> Result<()> { ... }
+}
+```
+
+Concrete implementations include `FlakeFeatures` (requires `nix-command` and `flakes`), `OsReplFeatures` (adds `repl-flake` for older Lix versions), `LegacyFeatures`, and `NoFeatures`. The check is bypassed when `NH_NO_CHECKS` is set.
+
+### Platform modules
+
+Each platform module follows the same pattern: a `run()` method on the top-level args type that orchestrates build, diff, confirmation, and activation.
+
+<AccordionGroup>
+  <Accordion title="nh-nixos (crates/nh-nixos/)">
+    Exports `args`, `generations`, and `nixos` modules. The `nixos` module implements `switch`, `boot`, `build`, `build-vm`, `build-image`, `repl`, `info`, and `rollback` subcommands.
+
+    For `switch` and `boot`, the flow is:
+    1. Resolve the `Installable` (flake or legacy)
+    2. Optionally update flake inputs
+    3. Build `nixosConfigurations.<hostname>.config.system.build.toplevel`
+    4. Print a `dix` diff against the current system
+    5. Prompt for confirmation if `--ask` is set
+    6. Set the system profile with `nix build --profile /nix/var/nix/profiles/system`
+    7. Run `switch-to-configuration` (elevated)
+  </Accordion>
+
+  <Accordion title="nh-home (crates/nh-home/src/home.rs)">
+    Implements `switch`, `build`, and `repl`. The `rebuild()` method:
+
+    1. Resolves the installable to `homeConfigurations.<user>@<host>` or `homeConfigurations.<user>`
+    2. Optionally updates flake inputs
+    3. Builds `config.home.activationPackage`
+    4. Handles specialisations (reads from `$XDG_DATA_HOME/home-manager/specialisation`)
+    5. Prints a `dix` diff against the previous Home Manager generation
+    6. Runs `<result>/activate`
+  </Accordion>
+
+  <Accordion title="nh-darwin (crates/nh-darwin/src/darwin.rs)">
+    Implements `switch`, `build`, and `repl`. The `rebuild()` method:
+
+    1. Resolves the installable to `darwinConfigurations.<hostname>.config.system.build.toplevel`
+    2. Optionally updates flake inputs
+    3. Builds the derivation
+    4. Prints a `dix` diff against `/run/current-system`
+    5. Sets the system profile
+    6. Runs `<result>/sw/bin/darwin-rebuild activate` (elevated if needed)
+  </Accordion>
+
+  <Accordion title="nh-clean (crates/nh-clean/src/clean.rs)">
+    Implements `clean all`, `clean user`, and `clean profile`. Scans profile directories and gcroots, tags paths for removal based on `--keep` (count) and `--keep-since` (age) policies, displays the cleanup plan, and then runs `nix store gc`.
+
+    gcroots matching direnv cache paths (`.direnv/`, `direnv/layouts/`) or `result` symlinks are included in the cleanup plan.
+  </Accordion>
+</AccordionGroup>
+
+### Remote builds (`crates/nh-remote/`)
+
+The `nh-remote` crate provides `RemoteHost` types and `build_remote()`. SSH multiplexing is set up via ControlMaster sockets, kept alive for the duration of the operation and cleaned up on drop. Remote builds copy derivations with `nix-copy-closure`, build on the remote host, then transfer results back — matching `nixos-rebuild --build-host` semantics.
+
+### Build tasks (`xtask/`)
+
+The `xtask` crate uses the [cargo-xtask](https://github.com/matklad/cargo-xtask) convention. It contains three modules:
+
+- `comp.rs` — generates shell completions (bash, zsh, fish, nushell, elvish) for `nh` using `clap_complete` and `clap_complete_nushell`
+- `man.rs` — generates man pages using `clap_mangen`
+- `main.rs` — dispatches the `completions` and `dist` tasks
+
+Run `cargo xtask dist` to generate both shell completions and man pages. Shell completions are written to `comp/` and man pages to `man/`. This is how the nixpkgs packaging script produces these artifacts.
+
+```bash
+cargo xtask dist
+```
+
+## Adding a new subcommand
+
+<Steps>
+  <Step title="Define the args struct">
+    In the appropriate crate's `args.rs`, add a new struct deriving `clap::Args` or `clap::Subcommand`:
+
+    ```rust
+    #[derive(Args, Debug)]
+    pub struct MyNewArgs {
+        /// Description of the flag
+        #[arg(long)]
+        pub some_flag: bool,
+
+        #[command(flatten)]
+        pub common: CommonRebuildArgs,
+    }
+    ```
+  </Step>
+
+  <Step title="Add a variant to the subcommand enum">
+    Add your new variant to the existing `*Subcommand` enum in the same `args.rs`:
+
+    ```rust
+    #[derive(Subcommand, Debug)]
+    pub enum OsSubcommand {
+        Switch(OsRebuildArgs),
+        // ...existing variants...
+        MyNew(MyNewArgs),
+    }
+    ```
+  </Step>
+
+  <Step title="Implement the run() logic">
+    Add a `run()` method (or a helper function) that performs the actual work. Follow the existing pattern: resolve the installable, build, diff, confirm, activate.
+
+    ```rust
+    impl MyNewArgs {
+        pub fn run(self, elevation: ElevationStrategy) -> Result<()> {
+            // your implementation
+            Ok(())
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Wire it into the parent dispatch">
+    Add a match arm in the parent command's `run()` method:
+
+    ```rust
+    match self.subcommand {
+        OsSubcommand::Switch(args) => args.rebuild(&Switch, elevation),
+        // ...
+        OsSubcommand::MyNew(args) => args.run(elevation),
+    }
+    ```
+  </Step>
+
+  <Step title="Add feature requirements (if needed)">
+    If your subcommand requires experimental Nix features, implement `FeatureRequirements` on its args type and return the appropriate requirements from `get_feature_requirements()` on the parent args struct.
+  </Step>
+</Steps>
+
+## Design principles
+
+<AccordionGroup>
+  <Accordion title="No panics in production code">
+    `panic`, `unwrap_used`, are denied by Clippy across the workspace. Use `color_eyre::Result` and `thiserror` for all error handling. Panics and `unwrap()` are only permitted in test code with an explicit `#[expect]` annotation and `reason`.
+  </Accordion>
+
+  <Accordion title="Environment isolation">
+    nh runs Nix commands in a controlled environment. Rather than inheriting the full environment, `Command::with_required_env()` explicitly allowlists the variables that Nix and nh need (`NIX_CONFIG`, `NIX_SSHOPTS`, `PATH`, `HOME`, `USER`, etc.) and propagates all `NH_*` prefixed variables. This prevents subtle failures from stray environment variables.
+  </Accordion>
+
+  <Accordion title="Shell quoting via shlex">
+    When user input ends up in a shell invocation, `shlex::try_quote` must be used. This prevents injection through specially crafted filenames or arguments.
+  </Accordion>
+
+  <Accordion title="nix-output-monitor and dix">
+    Build output is routed through `nix-output-monitor` (nom) when available, providing the build-tree visualization. Package diffs are computed by the `dix` crate, which is over twice as fast as the previous `nvd` approach.
+  </Accordion>
+
+  <Accordion title="Structured logging">
+    The `tracing` crate is used throughout. Users can control the log level via `NH_LOG` (same format as `tracing_subscriber` env filters, e.g. `NH_LOG=nh=debug`).
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,247 @@
+---
+title: "nh home — Home Manager"
+description: "Build and activate Home Manager configurations with nh home."
+keywords: ["home-manager", "home", "switch", "build", "repl", "dotfiles", "user configuration"]
+---
+
+`nh home` reimplements the `home-manager` CLI in Rust with build-tree visualization, package diffs, confirmation prompts, and remote build support.
+
+<Tip>
+  If `NH_HOME_FLAKE` or `NH_FLAKE` is set, you can omit the installable argument. The configuration (`-c`) is also auto-detected from `<username>@<hostname>` and `<username>` when not provided.
+</Tip>
+
+## Installable
+
+Most subcommands accept an optional positional `INSTALLABLE` argument specifying the configuration source:
+
+| Form | Example |
+|---|---|
+| Flake reference | `.`, `~/.config/home-manager` |
+| Flake with attribute | `.#alice@myhost` |
+| File path | (use `-f /path/to/home.nix`) |
+| Nix expression | (use `-E '...'`) |
+
+When no installable is given, `nh` resolves in this order: `NH_HOME_FLAKE` → `NH_FILE` (with `NH_ATTRP`) → `NH_FLAKE` → `$HOME/.config/home-manager/flake.nix`.
+
+---
+
+## Subcommands
+
+<AccordionGroup>
+
+<Accordion title="switch — build and activate Home Manager configuration" defaultOpen={false}>
+
+Builds the Home Manager configuration and activates it in the current user's environment.
+
+```bash
+nh home switch [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Switch using the flake in the current directory, auto-detect configuration
+nh home switch .
+
+# Switch with an explicit configuration attribute
+nh home switch . -c alice@myhost
+
+# Switch with username-only attribute
+nh home switch . -c alice
+
+# Dry-run to preview what would change
+nh home switch . --dry
+
+# Ask for confirmation before activating
+nh home switch . --ask
+
+# Back up existing files instead of failing on conflicts
+nh home switch . --backup-extension bak
+
+# Build on a remote machine, activate locally
+nh home switch . --build-host builder@remote
+
+# Update all flake inputs before building
+nh home switch . --update
+
+# Update a specific input
+nh home switch . --update-input nixpkgs
+
+# Show activation logs (useful for debugging)
+nh home switch . --show-activation-logs
+```
+
+**Flags**
+
+<ParamField path="INSTALLABLE" type="string">
+  Which configuration to build. Supports flake references, file paths (`-f`), and Nix expressions (`-E`).
+</ParamField>
+
+<ParamField path="--dry / -n" type="boolean">
+  Print planned actions without executing them.
+</ParamField>
+
+<ParamField path="--ask / -a" type="boolean">
+  Prompt for confirmation before activating.
+</ParamField>
+
+<ParamField path="--configuration / -c" type="string">
+  Name of the `homeConfigurations` flake attribute to activate, such as `username@hostname` or just `username`. When omitted, `nh` tries `<username>@<hostname>` then `<username>` automatically.
+</ParamField>
+
+<ParamField path="--specialisation / -s" type="string">
+  Activate a specific Home Manager specialisation by name.
+</ParamField>
+
+<ParamField path="--no-specialisation / -S" type="boolean">
+  Ignore specialisations, even if one is currently active.
+</ParamField>
+
+<ParamField path="--backup-extension / -b" type="string">
+  When activation would overwrite existing files, move them to `<file>.<extension>` instead of failing. For example, `--backup-extension bak` renames `~/.bashrc` to `~/.bashrc.bak`.
+</ParamField>
+
+<ParamField path="--show-activation-logs" type="boolean">
+  Display activation script output. Also controlled by `NH_SHOW_ACTIVATION_LOGS`.
+</ParamField>
+
+<ParamField path="--build-host" type="string">
+  Run the Nix build on a remote host over SSH instead of locally.
+</ParamField>
+
+<ParamField path="--no-nom" type="boolean">
+  Disable nix-output-monitor. Use plain Nix build output instead.
+</ParamField>
+
+<ParamField path="--out-link / -o" type="string">
+  Path to write the result symlink. Defaults to a temporary directory.
+</ParamField>
+
+<ParamField path="--diff / -d" type="string" default="auto">
+  Package diff display mode: `auto`, `always`, or `never`.
+</ParamField>
+
+<ParamField path="--update / -u" type="boolean">
+  Update all flake inputs before building. Conflicts with `--update-input`.
+</ParamField>
+
+<ParamField path="--update-input / -U" type="string[]">
+  Update specific flake input(s) by name before building. Conflicts with `--update`.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="build — build Home Manager configuration without activating" defaultOpen={false}>
+
+Builds the Home Manager configuration and writes a result link, but does not activate it.
+
+```bash
+nh home build [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Build and keep the result symlink
+nh home build . --out-link ./result
+
+# Build for a specific configuration attribute
+nh home build . -c alice@myhost
+
+# Dry-run
+nh home build . --dry
+```
+
+Accepts the same flags as [`switch`](#switch--build-and-activate-home-manager-configuration).
+
+</Accordion>
+
+<Accordion title="repl — load Home Manager configuration in a Nix REPL" defaultOpen={false}>
+
+Opens a Nix REPL with the Home Manager configuration pre-loaded for interactive exploration.
+
+```bash
+nh home repl [OPTIONS] [INSTALLABLE]
+```
+
+**Examples**
+
+```bash
+# Open REPL with the current flake
+nh home repl .
+
+# Open REPL for a specific configuration
+nh home repl . -c alice@myhost
+
+# Pass extra arguments to nix repl
+nh home repl . -- --show-trace
+```
+
+**Flags**
+
+<ParamField path="INSTALLABLE" type="string">
+  Which configuration to load in the REPL.
+</ParamField>
+
+<ParamField path="--configuration / -c" type="string">
+  Name of the `homeConfigurations` attribute to select from the flake.
+</ParamField>
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Nix build passthrough flags
+
+All `build`-based subcommands (`switch`, `build`) forward these flags directly to `nix build`. Pass them before `--` or append extra nix arguments after `--`.
+
+| Flag | Short | Description |
+|---|---|---|
+| `--max-jobs` | `-j` | Number of concurrent build jobs |
+| `--cores` | | Number of CPU cores per job |
+| `--keep-going` | `-k` | Continue building on errors |
+| `--keep-failed` | `-K` | Preserve outputs from failed builds |
+| `--fallback` | | Build locally if substituters fail |
+| `--print-build-logs` | `-L` | Print build logs to stdout |
+| `--show-trace` | `-t` | Show Nix error tracebacks |
+| `--impure` | | Allow impure builds |
+| `--offline` | | Build without internet access |
+| `--no-update-lock-file` | | Do not update `flake.lock` |
+| `--no-write-lock-file` | | Do not write a lock file |
+| `--no-use-registries` | | Disable Nix registries |
+| `--no-registries` | | Deprecated alias for `--no-use-registries` |
+| `--commit-lock-file` | | Commit the lock file after updates |
+| `--no-build-output` | `-Q` | Suppress build output |
+| `--use-substitutes` | | Use substitutes when copying |
+| `--accept-flake-config` | | Accept configuration from flakes |
+| `--refresh` | | Refresh flakes to latest revision |
+
+---
+
+## Specialisations
+
+`nh home` reads the active specialisation from `~/.local/share/home-manager/specialisation`. Write the name there in your Home Manager config to enable detection:
+
+```nix
+specialisation."foo".configuration = {
+  xdg.dataFile."home-manager/specialisation".text = "foo";
+  # ... rest of specialisation config
+};
+```
+
+Use `--specialisation foo` to explicitly activate a different specialisation, or `--no-specialisation` to ignore them.
+
+---
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `NH_HOME_FLAKE` | Default flake reference for `nh home` commands |
+| `NH_FLAKE` | Fallback flake reference for all `nh` commands |
+| `NH_FILE` | Default file path installable |
+| `NH_ATTRP` | Attribute path to use with `NH_FILE` |
+| `NH_SHOW_ACTIVATION_LOGS` | Show activation script output |
+| `NIX_SSHOPTS` | Extra SSH options for remote commands |

@@ -1,97 +1,73 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "nh — Yet Another Nix Helper"
+description: "A modern, unified CLI helper for NixOS, Home Manager, and nix-darwin with better ergonomics, build visualization, fast package search, and enhanced garbage collection."
 ---
 
-## Setting up
+`nh` is a fast, ergonomic CLI helper for the Nix ecosystem. It reimplements `nixos-rebuild`, `home-manager`, and `darwin-rebuild` in Rust — with richer output, smarter defaults, and a consistent interface across all platforms.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install nh from nixpkgs or run it directly from the flake.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first `nh os switch` in under a minute.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Command Reference" icon="terminal" href="/commands/os">
+    Every command, subcommand, and flag documented in full.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Guides" icon="book" href="/guides/remote-builds">
+    Remote builds, specialisations, generation management, and more.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What nh does
 
-Everything you need to create world-class documentation.
+`nh` provides a single, consistent entry point for the most common Nix workflows:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="nh os" icon="server" href="/commands/os">
+    Replaces `nixos-rebuild` with build-tree visualization, diffs, and remote deployment support.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="nh home" icon="house" href="/commands/home">
+    Replaces `home-manager switch` with the same enhanced output and remote build support.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="nh darwin" icon="apple" href="/commands/darwin">
+    Replaces `darwin-rebuild` for macOS users running nix-darwin configurations.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="nh search" icon="magnifying-glass" href="/commands/search">
+    Searches Nixpkgs via Elasticsearch for near-instant package results.
   </Card>
-</Columns>
+  <Card title="nh clean" icon="broom" href="/commands/clean">
+    Enhanced garbage collection that also removes stale gcroots and profiles.
+  </Card>
+  <Card title="Remote Builds" icon="cloud" href="/guides/remote-builds">
+    Build on one host and deploy to another with `--build-host` and `--target-host`.
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Getting started
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install nh">
+    Add `nh` to your NixOS configuration or run it in a shell:
+    ```bash
+    nix shell nixpkgs#nh
+    ```
+  </Step>
+  <Step title="Point nh at your flake">
+    Set `NH_FLAKE` to your configuration directory, or pass the path directly:
+    ```bash
+    export NH_FLAKE=/path/to/your/nixos-config
+    ```
+  </Step>
+  <Step title="Switch your system">
+    ```bash
+    nh os switch
+    ```
+    nh will build your configuration, show a diff of changes, ask for confirmation, and activate.
+  </Step>
+</Steps>
+
+<Tip>
+  The NixOS module sets `NH_FLAKE` automatically when you set `programs.nh.flake`. See the [NixOS module guide](/guides/nixos-module) for the full configuration.
+</Tip>

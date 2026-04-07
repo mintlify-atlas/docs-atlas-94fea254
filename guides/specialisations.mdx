@@ -1,0 +1,78 @@
+---
+title: "Specialisations"
+description: "Use NixOS and Home Manager specialisations with nh to switch between configuration variants."
+---
+
+NixOS [specialisations](https://nixos.org/manual/nixos/stable/options#opt-specialisation) let you define named configuration variants within a single system definition — useful for switching between profiles such as different desktop environments, power modes, or kernel configurations. NH is capable of detecting which specialisation is active and running the correct activation script automatically.
+
+## How nh detects the active specialisation
+
+NH reads the active specialisation name from `/etc/specialisation` on NixOS, or `~/.local/share/home-manager/specialisation` for Home Manager. These files must be written by your configuration — NH does not create them.
+
+When NH detects a specialisation name in the appropriate file, it automatically activates that specialisation during `nh os switch` or `nh os boot`.
+
+## NixOS configuration
+
+Write the specialisation name into `/etc/specialisation` from within each specialisation's configuration block:
+
+```nix
+{ config, pkgs, ... }: {
+  specialisation."foo".configuration = {
+    environment.etc."specialisation".text = "foo";
+    # ..rest of config
+  };
+
+  specialisation."bar".configuration = {
+    environment.etc."specialisation".text = "bar";
+    # ..rest of config
+  };
+}
+```
+
+After switching, `/etc/specialisation` will contain the name of the active specialisation, and NH will use that on the next run.
+
+## Home Manager configuration
+
+For Home Manager, write the specialisation name to `~/.local/share/home-manager/specialisation` using `xdg.dataFile`:
+
+```nix
+{ config, pkgs, ... }: {
+  specialisation."foo".configuration = {
+    xdg.dataFile."home-manager/specialisation".text = "foo";
+    # ..rest of config
+  };
+
+  specialisation."bar".configuration = {
+    xdg.dataFile."home-manager/specialisation".text = "bar";
+    # ..rest of config
+  };
+}
+```
+
+## Selecting a specialisation explicitly
+
+Use `--specialisation` / `-s` to override the auto-detected specialisation:
+
+```bash
+nh os switch --specialisation foo
+nh home switch --specialisation bar
+```
+
+This is useful when you want to switch to a different specialisation than the one currently active.
+
+## Ignoring specialisations
+
+Use `--no-specialisation` / `-S` to activate the base configuration without any specialisation, even if one is currently detected:
+
+```bash
+nh os switch --no-specialisation
+nh home switch -S
+```
+
+## When specialisations are applied
+
+Specialisations are applied during `switch`, `boot`, and `test` commands. Both `switch` and `boot` will correctly install the specialisation and make it the boot default, while `test` activates it without persisting it as the boot default.
+
+<Note>
+  The `--specialisation` and `--no-specialisation` flags are mutually exclusive. Passing both will result in an error.
+</Note>

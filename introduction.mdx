@@ -1,0 +1,105 @@
+---
+title: "Introduction"
+description: "nh is a modern Nix helper that provides a unified, ergonomic CLI for NixOS, Home Manager, and Darwin workflows."
+---
+
+## What is nh?
+
+`nh` (short for "yet another **n**ix **h**elper") is a Rust-based CLI tool that consolidates and reimplements the most common commands in the Nix ecosystem. Instead of juggling `nixos-rebuild`, `home-manager`, and `darwin-rebuild` separately, `nh` provides a single, consistent interface with better ergonomics, richer output, and integrated tooling.
+
+`nh` is not a wrapper around those tools — it invokes Nix directly. This means it is not constrained by the limitations of shell scripts, and new features can be added with minimal overhead.
+
+<Tip>
+  You can try `nh` today without any permanent setup: `nix shell nixpkgs#nh`
+</Tip>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Unified CLI" icon="terminal">
+    One command, every platform. `nh os`, `nh home`, and `nh darwin` share a
+    consistent interface with the same flags and conventions.
+  </Card>
+  <Card title="Build-tree visualization" icon="tree">
+    Build output is piped through
+    [nix-output-monitor](https://github.com/maralorn/nix-output-monitor) to
+    display a live, readable build tree instead of raw Nix log noise.
+  </Card>
+  <Card title="Diff before you activate" icon="code-compare">
+    Before any switch, `nh` shows a fast derivation diff powered by
+    [dix](https://github.com/faukah/dix), so you always know exactly what is
+    changing.
+  </Card>
+  <Card title="Interactive confirmation" icon="circle-check">
+    After building and diffing, `nh` prompts for confirmation before
+    activating. Use `--ask` or `--dry` to control this behaviour.
+  </Card>
+  <Card title="Enhanced garbage collection" icon="trash">
+    `nh clean` extends `nix-collect-garbage` with gcroot cleanup, profile
+    targeting, and time-based retention filters like `--keep-since 4d`.
+  </Card>
+  <Card title="Fast package search" icon="magnifying-glass">
+    `nh search` queries Nixpkgs via an Elasticsearch backend, returning results
+    faster than `nix search` and including links to source files on GitHub.
+  </Card>
+  <Card title="Specialisation support" icon="layer-group">
+    `nh` detects which NixOS or Home Manager specialisation is active and runs
+    the correct activation script automatically.
+  </Card>
+  <Card title="Generation management" icon="clock-rotate-left">
+    Inspect, roll back, and target specific generations with `nh os rollback`
+    and `nh os info`.
+  </Card>
+</CardGroup>
+
+## Platform support
+
+`nh` provides first-class support for three platforms:
+
+| Platform | Subcommand | Replaces |
+| --- | --- | --- |
+| NixOS | `nh os` | `nixos-rebuild` |
+| Home Manager | `nh home` | `home-manager` |
+| nix-darwin | `nh darwin` | `darwin-rebuild` |
+
+All three share the same subcommand structure (`switch`, `build`, `boot`, `test`, etc.) and the same flag conventions. If you know one, you know them all.
+
+## Command comparison
+
+The table below shows how common workflows map from the traditional tools to `nh`.
+
+| Platform | Without nh | With nh |
+| --- | --- | --- |
+| NixOS | `nixos-rebuild switch --flake .#myHost` | `nh os switch . -H myHost` |
+| Darwin | `darwin-rebuild switch --flake .#myHost` | `nh darwin switch . -H myHost` |
+| Home Manager | `home-manager switch --flake .#myHost` | `nh home switch . -c myHome` |
+
+With the `NH_FLAKE` environment variable set, the path argument can be omitted entirely:
+
+| Platform | Without nh | With nh (NH_FLAKE set) |
+| --- | --- | --- |
+| NixOS | `nixos-rebuild switch --flake $FLAKE#myHost` | `nh os switch` |
+| Darwin | `darwin-rebuild switch --flake $FLAKE#myHost` | `nh darwin switch` |
+| Home Manager | `home-manager switch --flake $FLAKE#myHost` | `nh home switch` |
+
+`nh` also autodiscovers the hostname (`-H`) and configuration name (`-c`) when they are not supplied, so in most cases a plain `nh os switch` is all you need.
+
+## Integrations
+
+`nh` brings two third-party tools into every build and switch workflow:
+
+- **[nix-output-monitor](https://github.com/maralorn/nix-output-monitor)** — replaces the raw Nix build log with a structured, colour-coded build tree. Bundled as a runtime dependency in the Nixpkgs package.
+- **[dix](https://github.com/faukah/dix)** — provides fast derivation diffing before activation. More than twice as fast as the previous `nvd`-based approach.
+
+Both are opt-in via flags (`--no-nom`, `--diff never`) if you prefer plain output.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install `nh` via nixpkgs, the flake, or the NixOS module.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first `nh os switch` in minutes.
+  </Card>
+</CardGroup>

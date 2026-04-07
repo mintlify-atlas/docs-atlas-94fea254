@@ -1,0 +1,74 @@
+---
+title: "Environment variables"
+description: "Reference for all environment variables recognized and forwarded by nh."
+---
+
+NH recognizes a range of environment variables for configuring its behaviour. Any variable prefixed with `NH_` is explicitly propagated to subcommands when appropriate, including in environments with isolation.
+
+## Global Nix variables
+
+These standard Nix variables are forwarded by NH in all Nix commands that use environment isolation:
+
+| Variable | Description |
+| --- | --- |
+| `NIX_SSHOPTS` | Additional SSH options passed to remote operations. Merged with NH's default SSH options. |
+| `NIX_CONFIG` | Nix configuration overrides applied to all Nix invocations. |
+| `NIX_REMOTE` | Override the Nix remote store. |
+| `NIX_SSL_CERT_FILE` | Path to a custom SSL certificate bundle. |
+| `NIX_USER_CONF_FILES` | Additional user-level Nix configuration files. |
+| `NIXOS_INSTALL_BOOTLOADER` | When set to `true`, forces bootloader installation during `switch-to-configuration`. Equivalent to passing `--install-bootloader` to `nh os switch` or `nh os boot`. |
+
+## NH-specific variables
+
+### Flake and file paths
+
+| Variable | Description |
+| --- | --- |
+| `NH_FLAKE` | Default flake path used when no command-specific flake variable is set. Migrated automatically from the deprecated `FLAKE` variable if present and no `NH_*_FLAKE` vars are set. |
+| `NH_OS_FLAKE` | Flake path for `nh os` commands. Takes precedence over `NH_FLAKE`. |
+| `NH_HOME_FLAKE` | Flake path for `nh home` commands. Takes precedence over `NH_FLAKE`. |
+| `NH_DARWIN_FLAKE` | Flake path for `nh darwin` commands. Takes precedence over `NH_FLAKE`. |
+| `NH_FILE` | Path to a `.nix` file to use as the installable (equivalent to the `-f` / `--file` flag). Takes precedence over `NH_FLAKE` when set. |
+| `NH_ATTRP` | Attribute path to use with `NH_FILE` (equivalent to passing an attribute path after the file). Only used when `NH_FILE` is set. |
+
+<Note>
+  `FLAKE` is deprecated. If `FLAKE` is set and none of the `NH_*_FLAKE` variables exist, NH will automatically set `NH_FLAKE` from `FLAKE` and emit a deprecation warning. `FLAKE` will be removed in a future version.
+</Note>
+
+### Elevation and permissions
+
+| Variable | Description |
+| --- | --- |
+| `NH_SUDO_ASKPASS` | Path to a program used as `SUDO_ASKPASS` when NH self-elevates with `sudo`. When set and `sudo` is used, NH passes `-A` to `sudo` and sets `SUDO_ASKPASS` accordingly. |
+| `NH_PRESERVE_ENV` | Controls whether variables marked for preservation are passed to elevated commands. Set to `"0"` to disable, `"1"` to force enable. Defaults to enabled when unset. |
+| `NH_ELEVATION_STRATEGY` | Elevation program or strategy used when NH needs to run commands with elevated privileges. |
+| `NH_BYPASS_ROOT_CHECK` | When set, skips the check that prevents running NH directly as root. |
+
+### Build and output
+
+| Variable | Description |
+| --- | --- |
+| `NH_NOM` | Controls whether `nix-output-monitor` (nom) is used for build output. Equivalent to `--no-nom`. |
+| `NH_SHOW_ACTIVATION_LOGS` | Set to `"1"` to show full activation output. By default, activation logs are hidden. Supported on NixOS, Home Manager, and Darwin. |
+| `NH_LOG` | Sets the tracing/log filter for NH internals. Uses the same format as `tracing_subscriber` env filters (e.g. `nh=trace`). |
+
+### Remote operations
+
+| Variable | Description |
+| --- | --- |
+| `NH_REMOTE_CLEANUP` | When set (`1`, `true`, or `yes`), NH will attempt to terminate remote Nix processes on `Ctrl+C` using `pkill`. Opt-in due to fragility — see [Remote builds](/guides/remote-builds#nh_remote_cleanup). |
+| `NH_NO_VALIDATE` | When set, skips pre-activation system validation. Useful when the target host's store path is not accessible from the local machine. |
+
+### Startup checks
+
+| Variable | Description |
+| --- | --- |
+| `NH_NO_CHECKS` | When set (any non-empty value), skips startup checks such as Nix version and experimental feature validation. Useful for generating completions or running in constrained build environments. |
+
+### Search
+
+| Variable | Description |
+| --- | --- |
+| `NH_SEARCH_CHANNEL` | Default channel used by `nh search`. |
+| `NH_SEARCH_PLATFORM` | When set, include platform information in `nh search` output. |
+| `NH_SEARCH_JSON` | When set, output `nh search` results as JSON. |
